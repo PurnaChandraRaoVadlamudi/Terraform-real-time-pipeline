@@ -1,0 +1,106 @@
+pipeline {
+    agent any
+
+    parameters {
+        choice(
+            name: 'ENVIRONMENT',
+            choices: ['qa', 'uat', 'prod'],
+            description: 'Select the target environment to deploy'
+        )
+        choice(
+            name: 'TF_ACTION',
+            choices: ['plan', 'apply', 'destroy'],
+            description: 'Select the Terraform action to run'
+        )
+    }
+
+    environment {
+        TF_DIR       = "envs/${params.ENVIRONMENT}"
+        TF_IN_AUTOMATION = "true"
+    }
+
+   
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Terraform Init') {
+            steps {
+                dir("${TF_DIR}") {
+                    sh 'terraform init -reconfigure'
+                }
+            }
+        }
+
+        stage('Terraform Validate') {
+            steps {
+                dir("${TF_DIR}") {
+                    sh 'terraform validate'
+                }
+            }
+        }
+
+        stage('Terraform Plan') {
+            steps {
+                dir("${TF_DIR}") {
+                    sh 'terraform plan -out=tfplan'
+                }
+            }
+        }
+
+        stage('Approval') {
+            // Only prompt for manual approval on apply/destroy
+            when {
+                expression { params.TF_ACTION in ['apply', 'destroy'] }
+            }
+            steps {
+                input(
+                    message: "Review the plan above. Proceed with '${params.TF_ACTION}' on '${params.ENVIRONMENT}'?",
+                    ok: 'Approve'
+                )
+            }
+        }
+
+        stage('Terraform Apply') {
+            when {
+                expression { params.TF_ACTION == 'apply' }
+            }
+            steps {
+                dir("${TF_DIR}") {
+                    sh 'terraform apply -auto-approve tfplan'
+                }
+            }
+        }
+
+        stage('Terraform Destroy') {
+            when {
+                expression { params.TF_ACTION == 'destroy' }
+            }
+            steps {
+                dir("${TF_DIR}") {
+                    sh 'terraform destroy -auto-approve'
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            // Archive the plan output for audit
+            dir("${TF_DIR}") {
+                archiveArtifacts artifacts: 'tfplan', allowEmptyArchive: true
+            }
+        }
+        success {
+            echo " Terraform '${params.TF_ACTION}' on '${params.ENVIRONMENT}' completed successfully."
+        }
+        failure {
+            echo " Terraform '${params.TF_ACTION}' on '${params.ENVIRONMENT}' failed. Check logs above."
+        }
+    }
+}

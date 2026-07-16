@@ -15,7 +15,7 @@ pipeline {
     }
 
     environment {
-        TF_DIR       = "envs/${params.ENVIRONMENT}"
+        TF_DIR       = "vpc/envs/${params.ENVIRONMENT}"
         TF_IN_AUTOMATION = "true"
     }
 
